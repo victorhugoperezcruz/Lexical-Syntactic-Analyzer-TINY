@@ -1,6 +1,10 @@
 # Analizador Léxico-Sintáctico para el Lenguaje TINY
 
-Aplicación de escritorio desarrollada en **C# (.NET Framework 4.7.2 / Windows Forms)** para la materia **Fundamentos de Compiladores** (Equipo **"BitMasters"**). Implementa de forma interactiva y visual las etapas fundamentales del *front-end* de un compilador: conversión de expresiones regulares a notación postfija, construcción de autómatas finitos (AFN por Thompson y AFD por subconjuntos), evaluación de cadenas, análisis léxico (escáner) para el lenguaje **TINY** y generación de la colección canónica **LR(0)** junto con la **tabla de análisis sintáctico SLR(1)** para la gramática formal de TINY.
+> **Demo en vivo (Cloudflare Workers + Blazor WebAssembly):** https://lexical-syntactic-analyzer-tiny.victor-perez.workers.dev/
+
+Aplicación desarrollada en **C#** para la materia **Fundamentos de Compiladores** (Equipo **"BitMasters"**), disponible tanto en su **versión original de escritorio (.NET Framework 4.7.2 / Windows Forms)** como en una **demo web interactiva construida con Blazor WebAssembly Standalone (.NET 10)** y desplegada en **Cloudflare (Cloudflare Pages / Workers Static Assets)**.
+
+Implementa de forma interactiva y visual las etapas fundamentales del *front-end* de un compilador: conversión de expresiones regulares a notación postfija, construcción de autómatas finitos (AFN por Thompson y AFD por subconjuntos), evaluación de cadenas, análisis léxico (escáner) para el lenguaje **TINY** y generación de la colección canónica **LR(0)** junto con la **tabla de análisis sintáctico SLR(1)** para la gramática formal de TINY.
 
 ---
 
@@ -20,10 +24,11 @@ Aplicación de escritorio desarrollada en **C# (.NET Framework 4.7.2 / Windows F
    - [Conjuntos PRIMEROS (FIRST) y SIGUIENTES (FOLLOW)](#22-conjuntos-primeros-first-y-siguientes-follow)
    - [Colección Canónica LR(0)](#23-colección-canónica-lr0)
    - [Tabla de Análisis Sintáctico (ACTION / GOTO)](#24-tabla-de-análisis-sintáctico-action--goto)
-6. [Requisitos e Instalación](#requisitos-e-instalación)
-7. [Guía de Uso](#guía-de-uso)
-8. [Notas Técnicas y Consideraciones](#notas-técnicas-y-consideraciones)
-9. [Autores](#autores)
+6. [Demo Web Interactiva (Blazor WebAssembly + Cloudflare)](#demo-web-interactiva-blazor-webassembly--cloudflare)
+7. [Requisitos e Instalación](#requisitos-e-instalación)
+8. [Guía de Uso](#guía-de-uso)
+9. [Notas Técnicas y Consideraciones](#notas-técnicas-y-consideraciones)
+10. [Autores](#autores)
 
 ---
 
@@ -46,7 +51,10 @@ Aplicación de escritorio desarrollada en **C# (.NET Framework 4.7.2 / Windows F
 
 ```mermaid
 flowchart TD
-    Start[Form1: Ventana de Inicio] -->|Botón Regex->Postfija| MainForm[regexPostfija: Panel Principal]
+    subgraph Frontends [Interfaces de Usuario]
+        WebUI["TinyAnalyzer.Web: Blazor WebAssembly (.NET 10)<br/>Desplegado en Cloudflare"]
+        Start["Form1: Ventana de Inicio (WinForms)"] --> MainForm["regexPostfija: Panel Principal (.NET 4.7.2)"]
+    end
 
     subgraph Lexico [Módulo 1: Análisis Léxico]
         RE[Expresión Regular Infija] --> R1[ExpandirRangos]
@@ -65,6 +73,8 @@ flowchart TD
         CC --> TAnalisis[Tabla de Análisis Sintáctico ACTION/GOTO]
     end
 
+    WebUI -->|"TinyAnalyzer.Core (.NET 10)"| Lexico
+    WebUI -->|"TinyAnalyzer.Core (.NET 10)"| Sintactico
     MainForm --> Lexico
     MainForm --> Sintactico
 ```
@@ -77,7 +87,26 @@ flowchart TD
 Analizador Lexico-Sintactico TINY/
 ├── .gitignore
 ├── Proyecto-Fundamentos-de-Compiladores.sln
-└── Proyecto-Fundamentos-de-Compiladores/
+├── cloudflare-build.sh                              # Script de build para Cloudflare (.NET 10)
+├── wrangler.jsonc                                   # Configuración de Cloudflare Workers Static Assets / Pages
+├── TinyAnalyzer.Core/                               # Biblioteca de lógica pura (.NET 10) compartida para Web
+│   ├── TinyAnalyzer.Core.csproj
+│   ├── RegexConverter.cs                            # Expansión de rangos, concatenación y Shunting-Yard
+│   ├── AFN.cs                                       # AFN (Thompson), AFD (Subconjuntos) y evaluación con traza
+│   ├── TinyScanner.cs                               # Escáner léxico de TINY con línea, columna y caché de AFDs
+│   ├── AutomataLR0.cs                               # Gramática TINY, FIRST/FOLLOW, LR(0) y tabla SLR(1)
+│   └── CsvExporter.cs                               # Exportación de tokens y tablas a CSV
+├── TinyAnalyzer.Web/                                # Demo web interactiva en Blazor WebAssembly (.NET 10)
+│   ├── TinyAnalyzer.Web.csproj
+│   ├── Program.cs
+│   ├── App.razor
+│   ├── Pages/Home.razor                             # Shell principal con módulos persistentes y temas Claro/Oscuro
+│   ├── Components/                                  # TopBar, ScannerModule, AutomataModule, SyntaxModule, TutorialModal
+│   └── wwwroot/
+│       ├── index.html
+│       ├── css/app.css                              # Sistema de diseño estilo IDE (tema oscuro y claro)
+│       └── ejemplos/                                # Programas TINY precargados (factorial, promedio, errores-lexicos)
+└── Proyecto-Fundamentos-de-Compiladores/            # Proyecto original de escritorio (.NET Framework 4.7.2 / WinForms)
     ├── App.config                                   # Configuración del runtime (.NET Framework 4.7.2)
     ├── Proyecto-Fundamentos-de-Compiladores.csproj  # Definición del proyecto WinExe C#
     ├── Program.cs                                   # Punto de entrada principal ([STAThread] Main)
@@ -98,7 +127,21 @@ Analizador Lexico-Sintactico TINY/
         └── Settings.settings
 ```
 
-### Resumen de Clases Principales
+### Resumen de Clases y Componentes Principales
+
+#### Versión Web (`TinyAnalyzer.Core` + `TinyAnalyzer.Web` — Blazor WebAssembly / .NET 10)
+
+| Archivo | Clases / Componentes | Responsabilidad |
+| :--- | :--- | :--- |
+| `TinyAnalyzer.Core/RegexConverter.cs` | `RegexConverter` | Expansión de rangos, concatenación explícita y conversión a notación postfija (*Shunting-Yard*). |
+| `TinyAnalyzer.Core/AFN.cs` | `AFN`, `AFD`, `TransicionAFD` | Construcción de Thompson, conversión AFN → AFD por subconjuntos y evaluación de cadenas con traza de estados. |
+| `TinyAnalyzer.Core/TinyScanner.cs` | `TinyScanner`, `Token` | Escáner léxico de TINY con registro de línea/columna y caché de AFDs compilados. |
+| `TinyAnalyzer.Core/AutomataLR0.cs` | `GramaticaTINY`, `AutomataLR0`, `EstadoLR0`, `ItemLR0` | Gramática TINY, conjuntos `FIRST`/`FOLLOW`, colección canónica LR(0) y tabla SLR(1). |
+| `TinyAnalyzer.Core/CsvExporter.cs` | `CsvExporter` | Exportación de tablas de tokens, transiciones y análisis sintáctico a CSV. |
+| `TinyAnalyzer.Web/Pages/Home.razor` | `Home` | Contenedor principal SPA con navegación entre módulos y gestión de tema Claro/Oscuro. |
+| `TinyAnalyzer.Web/Components/*.razor` | `TopBar`, `ScannerModule`, `AutomataModule`, `SyntaxModule`, `TutorialModal` | Componentes interactivos en Blazor WebAssembly para cada etapa del analizador y tutorial integrado. |
+
+#### Versión de Escritorio (`Proyecto-Fundamentos-de-Compiladores` — Windows Forms / .NET Framework 4.7.2)
 
 | Archivo | Clases / Estructuras | Responsabilidad |
 | :--- | :--- | :--- |
@@ -309,9 +352,47 @@ Implementada en `AutomataLR0.ConstruirTablaAnalisis()` aplicando reglas **SLR(1)
 
 ---
 
+## Demo Web Interactiva (Blazor WebAssembly + Cloudflare)
+
+**URL pública:** [https://lexical-syntactic-analyzer-tiny.victor-perez.workers.dev/](https://lexical-syntactic-analyzer-tiny.victor-perez.workers.dev/)
+
+Para permitir probar el analizador directamente desde el navegador sin instalar dependencias de Windows, se extrajo toda la lógica de negocio a una biblioteca pura en **.NET 10** (`TinyAnalyzer.Core`) y se creó una aplicación SPA con **Blazor WebAssembly Standalone (.NET 10)** (`TinyAnalyzer.Web`), manteniendo intacto el proyecto original de Windows Forms.
+
+### Características de la Versión Web
+- **100 % del lado del cliente (WASM)**: toda la conversión Regex → Postfija, construcción de AFN/AFD, escaneo léxico de TINY y generación LR(0)/SLR(1) corre localmente en el navegador en C# compilado a WebAssembly.
+- **Interfaz técnica estilo IDE**: soporte nativo de **Tema Oscuro / Claro** (persistido en `localStorage` y sincronizado con `prefers-color-scheme`), editor de código con números de línea, ejemplos TINY precargados (`wwwroot/ejemplos/`), evaluación de lexemas con traza visual de estados, paginación para tablas grandes, modal interactivo **`? Tutorial`** y descarga de tablas/tokens en formato **CSV / TXT**.
+- **Despliegue en Cloudflare**: preparada para **Cloudflare Pages** y **Cloudflare Workers Static Assets** mediante:
+  - `cloudflare-build.sh`: instala el SDK de `.NET 10` con `dotnet-install.sh --channel 10.0` y ejecuta `dotnet publish TinyAnalyzer.Web/TinyAnalyzer.Web.csproj -c Release -o output`.
+  - `wrangler.jsonc`: sirve los archivos estáticos desde `./output/wwwroot` con `"not_found_handling": "single-page-application"`.
+
+### Despliegue en Cloudflare
+El proyecto está configurado para desplegarse directamente en **Cloudflare** (**Cloudflare Pages** o **Cloudflare Workers Static Assets**) como sitio estático SPA:
+- **Comando de build**: `bash cloudflare-build.sh` (descarga e instala el SDK de `.NET 10` y publica la aplicación Blazor WebAssembly en modo `Release`).
+- **Directorio de salida (assets estáticos)**: `output/wwwroot`.
+- **Configuración de enrutamiento SPA**: definida en `wrangler.jsonc` (`"not_found_handling": "single-page-application"`), lo que permite desplegar también mediante `npx wrangler deploy`.
+
+### Ejecución Local de la Versión Web
+Requiere **.NET 10 SDK**:
+```powershell
+dotnet run --project TinyAnalyzer.Web/TinyAnalyzer.Web.csproj
+```
+
+Para generar el paquete estático de producción (idéntico al publicado en Cloudflare):
+```powershell
+dotnet publish TinyAnalyzer.Web/TinyAnalyzer.Web.csproj -c Release -o output
+```
+
+---
+
 ## Requisitos e Instalación
 
-### Requisitos
+### Versión Web (Blazor WebAssembly — Multiplataforma)
+- **Sistema Operativo**: Windows, macOS o Linux.
+- **SDK**: [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+- **Navegador**: Cualquier navegador moderno con soporte para WebAssembly.
+- **Despliegue**: Cloudflare Pages / Workers Static Assets (`cloudflare-build.sh` y `wrangler.jsonc`).
+
+### Versión de Escritorio (Windows Forms — Windows)
 - **Sistema Operativo**: Windows.
 - **SDK / Runtime**: .NET Framework 4.7.2.
 - **IDE**: Visual Studio 2022 (recomendado, solución formato `12.00` / VS `17.14`) con la carga de trabajo *Desarrollo de escritorio de .NET*.
