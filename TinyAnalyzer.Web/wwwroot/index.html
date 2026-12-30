@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Analizador TINY</title>
+    <base href="/" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f81f7'/%3E%3Ctext x='16' y='21.5' font-family='monospace' font-size='14' font-weight='700' fill='%23ffffff' text-anchor='middle'%3ETY%3C/text%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script>
+        (function () {
+            try {
+                var saved = localStorage.getItem('tiny-theme');
+                if (saved === 'light' || saved === 'dark') {
+                    document.documentElement.setAttribute('data-theme', saved);
+                } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
+                    document.documentElement.setAttribute('data-theme', 'light');
+                } else {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) {
+                document.documentElement.setAttribute('data-theme', 'dark');
+            }
+        })();
+    </script>
+    <link rel="stylesheet" href="css/app.css" />
+</head>
+
+<body>
+    <div id="app">
+        <div class="boot-screen">
+            <div class="boot-monogram">TY</div>
+            <div class="boot-spinner"></div>
+        </div>
+    </div>
+
+    <div id="blazor-error-ui">
+        Ocurrió un error inesperado.
+        <a href="." class="reload">Recargar</a>
+        <span class="dismiss">✕</span>
+    </div>
+
+    <script>
+        window.tinyInterop = {
+            getTheme: function () {
+                return document.documentElement.getAttribute('data-theme') || 'dark';
+            },
+            setTheme: function (theme) {
+                document.documentElement.setAttribute('data-theme', theme);
+                try { localStorage.setItem('tiny-theme', theme); } catch (e) { }
+            },
+            copyText: async function (text) {
+                try {
+                    await navigator.clipboard.writeText(text);
+                    return true;
+                } catch (e) {
+                    var ta = document.createElement('textarea');
+                    ta.value = text;
+                    ta.style.position = 'fixed';
+                    ta.style.opacity = '0';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(ta);
+                    return true;
+                }
+            },
+            downloadFile: function (filename, content, mimeType) {
+                var blob = new Blob([content], { type: mimeType || 'text/plain;charset=utf-8' });
+                var url = URL.createObjectURL(blob);
+                var a = document.createElement('a');
+                a.href = url;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+            },
+            bindScrollSync: function (textareaId, gutterId) {
+                var ta = document.getElementById(textareaId);
+                var gutter = document.getElementById(gutterId);
+                if (!ta || !gutter) return;
+                var updateLines = function () {
+                    var count = (ta.value ? ta.value.split('\n').length : 1);
+                    if (gutter.childElementCount === count) return;
+                    var html = '';
+                    for (var i = 1; i <= count; i++) html += '<div>' + i + '</div>';
+                    gutter.innerHTML = html;
+                };
+                ta.onscroll = function () {
+                    gutter.scrollTop = ta.scrollTop;
+                };
+                ta.oninput = updateLines;
+                updateLines();
+            },
+            refreshLineGutter: function (textareaId, gutterId) {
+                var ta = document.getElementById(textareaId);
+                var gutter = document.getElementById(gutterId);
+                if (!ta || !gutter) return;
+                var count = (ta.value ? ta.value.split('\n').length : 1);
+                var html = '';
+                for (var i = 1; i <= count; i++) html += '<div>' + i + '</div>';
+                gutter.innerHTML = html;
+            }
+        };
+    </script>
+    <script src="_framework/blazor.webassembly.js"></script>
+</body>
+
+</html>

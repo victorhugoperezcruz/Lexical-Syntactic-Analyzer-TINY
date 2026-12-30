@@ -1,0 +1,6 @@
+read x;
+total_1 := 50 + @;
+if x > 10 then
+  write total_1;
+  y : 20
+end

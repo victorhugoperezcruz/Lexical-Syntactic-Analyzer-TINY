@@ -1,0 +1,65 @@
+@page "/"
+@inject IJSRuntime JS
+
+<PageTitle>Analizador TINY</PageTitle>
+
+<div class="app-shell">
+    <TopBar ActiveModule="@_activeModule"
+            OnModuleChanged="HandleModuleChanged"
+            IsDarkTheme="@_isDarkTheme"
+            OnToggleTheme="ToggleThemeAsync"
+            OnOpenTutorial="() => _showTutorial = true" />
+
+    <main class="workspace">
+        <div class="module-pane @(_activeModule == "scanner" ? "" : "hidden")">
+            <ScannerModule />
+        </div>
+
+        @if (_mountedAutomata)
+        {
+            <div class="module-pane @(_activeModule == "automata" ? "" : "hidden")">
+                <AutomataModule />
+            </div>
+        }
+
+        @if (_mountedSyntax)
+        {
+            <div class="module-pane @(_activeModule == "syntax" ? "" : "hidden")">
+                <SyntaxModule />
+            </div>
+        }
+    </main>
+
+    <TutorialModal IsOpen="@_showTutorial" OnClose="() => _showTutorial = false" />
+</div>
+
+@code {
+    private string _activeModule = "scanner";
+    private bool _mountedAutomata;
+    private bool _mountedSyntax;
+    private bool _isDarkTheme = true;
+    private bool _showTutorial = false;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            var theme = await JS.InvokeAsync<string>("tinyInterop.getTheme");
+            _isDarkTheme = theme != "light";
+            StateHasChanged();
+        }
+    }
+
+    private void HandleModuleChanged(string module)
+    {
+        _activeModule = module;
+        if (module == "automata") _mountedAutomata = true;
+        else if (module == "syntax") _mountedSyntax = true;
+    }
+
+    private async Task ToggleThemeAsync()
+    {
+        _isDarkTheme = !_isDarkTheme;
+        await JS.InvokeVoidAsync("tinyInterop.setTheme", _isDarkTheme ? "dark" : "light");
+    }
+}

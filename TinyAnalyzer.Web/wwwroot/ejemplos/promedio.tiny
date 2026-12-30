@@ -1,0 +1,10 @@
+read a;
+read b;
+suma := a + b;
+if suma < 100 then
+  resultado := (suma * 2) / 4;
+  write resultado
+else
+  resultado := suma - 10;
+  write resultado
+end

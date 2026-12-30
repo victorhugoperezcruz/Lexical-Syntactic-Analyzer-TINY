@@ -1,0 +1,9 @@
+<Router AppAssembly="@typeof(App).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="@routeData" />
+    </Found>
+    <NotFound>
+        <PageTitle>Analizador TINY</PageTitle>
+        <TinyAnalyzer.Web.Pages.Home />
+    </NotFound>
+</Router>

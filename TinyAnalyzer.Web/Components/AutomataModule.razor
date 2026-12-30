@@ -1,0 +1,296 @@
+@inject IJSRuntime JS
+
+<div class="examples-bar">
+    <span class="examples-label">Ejemplos</span>
+    @foreach (var ex in _examples)
+    {
+        <button type="button"
+                class="example-pill @(_regex == ex.Pattern ? "active" : "")"
+                @onclick="() => SelectExample(ex.Pattern, ex.TestLexeme)">
+            @ex.Label
+        </button>
+    }
+</div>
+
+<div class="steps-grid">
+    <div class="step-card @(GetStepClass(1))">
+        <span class="step-num">1</span>
+        <div class="step-info">
+            <span class="step-title">Expresión Regular</span>
+            <span class="step-meta">@(_regex.Length > 0 ? _regex : "Pendiente")</span>
+        </div>
+    </div>
+    <div class="step-card @(GetStepClass(2))">
+        <span class="step-num">2</span>
+        <div class="step-info">
+            <span class="step-title">Notación Postfija</span>
+            <span class="step-meta">@(!string.IsNullOrEmpty(_postfix) ? Truncate(_postfix, 24) : "Pendiente")</span>
+        </div>
+    </div>
+    <div class="step-card @(GetStepClass(3))">
+        <span class="step-num">3</span>
+        <div class="step-info">
+            <span class="step-title">AFN (Thompson)</span>
+            <span class="step-meta">@(_afn != null ? $"{_afn.Estados.Count} estados · {_afn.TotalTransicionesEpsilon} ε" : "Pendiente")</span>
+        </div>
+    </div>
+    <div class="step-card @(GetStepClass(4))">
+        <span class="step-num">4</span>
+        <div class="step-info">
+            <span class="step-title">AFD y Evaluación</span>
+            <span class="step-meta">@(_afd != null ? $"{_afd.Estados.Count} estados deterministas" : "Pendiente")</span>
+        </div>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(_errorMessage))
+{
+    <div class="alert-error">@_errorMessage</div>
+}
+
+<section class="panel">
+    <div class="panel-header">
+        <span class="panel-title">Construcción y evaluación de autómatas</span>
+        <div class="panel-toolbar">
+            <button type="button" class="btn btn-primary btn-sm" @onclick="BuildAll">
+                ▶ Construir AFN y AFD
+            </button>
+        </div>
+    </div>
+
+    <div class="panel-body">
+        <div class="field-row">
+            <div class="field-group">
+                <label class="field-label" for="regex-input">Expresión regular (infija)</label>
+                <input id="regex-input" class="mono-input" @bind="_regex" placeholder="Ej. (a|b)*abb o [a-z][0-9]*" />
+            </div>
+            <div class="field-group">
+                <label class="field-label" for="postfix-output">Notación postfija (Shunting-Yard)</label>
+                <input id="postfix-output" class="mono-input" value="@_postfix" readonly />
+            </div>
+        </div>
+
+        <div class="field-row">
+            <div class="field-group">
+                <label class="field-label" for="lexeme-input">Evaluar cadena (lexema) en el AFD</label>
+                <div style="display:flex; gap:8px;">
+                    <input id="lexeme-input" class="mono-input" @bind="_lexeme" placeholder="Cadena a evaluar..." />
+                    <button type="button" class="btn btn-primary" disabled="@(_afd == null)" @onclick="EvaluateLexeme">
+                        ▶ Evaluar
+                    </button>
+                </div>
+            </div>
+            <div class="field-group">
+                <label class="field-label">Resultado de evaluación</label>
+                @if (_evalResult != null)
+                {
+                    <div class="@(_evalResult.Aceptada ? "alert-success" : "alert-error")" style="padding:7px 12px;">
+                        @(_evalResult.Aceptada ? "ACEPTADA" : "RECHAZADA") — @_evalResult.Motivo
+                    </div>
+                }
+            </div>
+        </div>
+
+        @if (_evalResult != null && _evalResult.Pasos.Count > 0)
+        {
+            <div class="trace-flow" aria-label="Traza de estados del AFD">
+                <span class="trace-node">@_evalResult.Pasos[0].EstadoOrigen</span>
+                @foreach (var paso in _evalResult.Pasos)
+                {
+                    <span class="trace-edge">—[@paso.Simbolo]→</span>
+                    if (paso.Valido && paso.EstadoDestino != null)
+                    {
+                        var isLast = ReferenceEquals(paso, _evalResult.Pasos[^1]);
+                        <span class="trace-node @(isLast ? (_evalResult.Aceptada ? "accept" : "reject") : "")">@paso.EstadoDestino</span>
+                    }
+                    else
+                    {
+                        <span class="trace-node reject">∅</span>
+                    }
+                }
+            </div>
+        }
+    </div>
+</section>
+
+<div class="kpi-grid">
+    <div class="kpi-card">
+        <span class="kpi-label">Estados AFN</span>
+        <span class="kpi-value accent">@(_afn?.Estados.Count ?? 0)</span>
+    </div>
+    <div class="kpi-card">
+        <span class="kpi-label">Transiciones ε</span>
+        <span class="kpi-value purple">@(_afn?.TotalTransicionesEpsilon ?? 0)</span>
+    </div>
+    <div class="kpi-card">
+        <span class="kpi-label">Estados AFD</span>
+        <span class="kpi-value success">@(_afd?.Estados.Count ?? 0)</span>
+    </div>
+    <div class="kpi-card">
+        <span class="kpi-label">Símbolos en alfabeto</span>
+        <span class="kpi-value">@(_afd?.Alfabeto.Count ?? 0)</span>
+    </div>
+</div>
+
+<section class="panel">
+    <div class="panel-header">
+        <span class="panel-title">Tablas de transiciones</span>
+        <div class="panel-toolbar">
+            <button type="button" class="btn btn-sm" disabled="@(_afnTable == null)" @onclick="DownloadCurrentTableAsync">
+                Descargar CSV
+            </button>
+        </div>
+    </div>
+
+    <div class="sheet-tabs">
+        <button type="button" class="sheet-tab @(_activeTableTab == "afd" ? "active" : "")" @onclick='() => SetTableTab("afd")'>
+            Tabla AFD (Subconjuntos) <span class="tab-count">@(_afdTable?.Filas.Count ?? 0)</span>
+        </button>
+        <button type="button" class="sheet-tab @(_activeTableTab == "afn" ? "active" : "")" @onclick='() => SetTableTab("afn")'>
+            Tabla AFN (Thompson) <span class="tab-count">@(_afnTable?.Filas.Count ?? 0)</span>
+        </button>
+    </div>
+
+    @{
+        var tabla = _activeTableTab == "afd" ? _afdTable : _afnTable;
+    }
+
+    @if (tabla != null)
+    {
+        var totalRows = tabla.Filas.Count;
+        var totalPages = Math.Max(1, (totalRows + PageSize - 1) / PageSize);
+        <div class="table-scroll">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        @for (int c = 0; c < tabla.Columnas.Count; c++)
+                        {
+                            <th class="@(c == 0 ? "sticky-col" : "")">@tabla.Columnas[c]</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var fila in tabla.Filas.Skip(_page * PageSize).Take(PageSize))
+                    {
+                        <tr>
+                            @for (int c = 0; c < fila.Count; c++)
+                            {
+                                var cell = fila[c];
+                                <td class="@(c == 0 ? "sticky-col" : (cell is "∅" or "—" ? "cell-empty" : ""))">@cell</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        @if (totalRows > PageSize)
+        {
+            <div class="pagination-bar">
+                <span>Mostrando @(_page * PageSize + 1)–@Math.Min((_page + 1) * PageSize, totalRows) de @totalRows estados</span>
+                <div class="pagination-controls">
+                    <button type="button" class="btn btn-sm" disabled="@(_page == 0)" @onclick="() => _page--">Anterior</button>
+                    <span>@(_page + 1) / @totalPages</span>
+                    <button type="button" class="btn btn-sm" disabled="@(_page >= totalPages - 1)" @onclick="() => _page++">Siguiente</button>
+                </div>
+            </div>
+        }
+    }
+</section>
+
+@code {
+    private const int PageSize = 20;
+
+    private readonly (string Label, string Pattern, string TestLexeme)[] _examples =
+    {
+        ("(a|b)*abb", "(a|b)*abb", "aabb"),
+        ("Identificador [a-c][0-2]*", "[a-c][0-2]*", "a012"),
+        ("Número [0-3]+", "[0-3]+", "1023"),
+        ("Opcional a?b+", "a?b+", "abbb")
+    };
+
+    private string _regex = "(a|b)*abb";
+    private string _postfix = string.Empty;
+    private string _lexeme = "aabb";
+    private string _activeTableTab = "afd";
+    private int _page;
+    private string? _errorMessage;
+
+    private AFN? _afn;
+    private AFD? _afd;
+    private TablaTransicionDatos? _afnTable;
+    private TablaTransicionDatos? _afdTable;
+    private ResultadoEvaluacionAFD? _evalResult;
+
+    protected override void OnInitialized()
+    {
+        BuildAll();
+    }
+
+    private void SetTableTab(string tab)
+    {
+        _activeTableTab = tab;
+        _page = 0;
+    }
+
+    private void SelectExample(string pattern, string lexeme)
+    {
+        _regex = pattern;
+        _lexeme = lexeme;
+        BuildAll();
+    }
+
+    private void BuildAll()
+    {
+        _errorMessage = null;
+        _evalResult = null;
+        _page = 0;
+        try
+        {
+            _postfix = RegexConverter.ConvertirRegexAPostfija(_regex);
+            AFN.ReiniciarContador();
+            _afn = AFN.ConstruirAFNdesdePosfix(_postfix);
+            _afd = _afn.ConvertirAAFD();
+            _afnTable = _afn.ConstruirTabla();
+            _afdTable = _afd.ConstruirTabla();
+
+            if (!string.IsNullOrEmpty(_lexeme))
+                EvaluateLexeme();
+        }
+        catch (Exception ex)
+        {
+            _postfix = string.Empty;
+            _afn = null;
+            _afd = null;
+            _afnTable = null;
+            _afdTable = null;
+            _errorMessage = $"Error al procesar la expresión regular: {ex.Message}";
+        }
+    }
+
+    private void EvaluateLexeme()
+    {
+        if (_afd == null) return;
+        _evalResult = _afd.EvaluarCadenaConTraza(_lexeme ?? string.Empty);
+    }
+
+    private async Task DownloadCurrentTableAsync()
+    {
+        var tabla = _activeTableTab == "afd" ? _afdTable : _afnTable;
+        if (tabla == null) return;
+        string csv = CsvExporter.ToCsv(tabla);
+        string name = _activeTableTab == "afd" ? "tabla-afd.csv" : "tabla-afn.csv";
+        await JS.InvokeVoidAsync("tinyInterop.downloadFile", name, csv, "text/csv;charset=utf-8");
+    }
+
+    private string GetStepClass(int step) => step switch
+    {
+        1 => string.IsNullOrWhiteSpace(_regex) ? "active" : "done",
+        2 => !string.IsNullOrEmpty(_postfix) ? "done" : (string.IsNullOrWhiteSpace(_regex) ? "" : "active"),
+        3 => _afn != null ? "done" : (!string.IsNullOrEmpty(_postfix) ? "active" : ""),
+        4 => _evalResult != null ? "done" : (_afd != null ? "active" : ""),
+        _ => ""
+    };
+
+    private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max] + "…";
+}

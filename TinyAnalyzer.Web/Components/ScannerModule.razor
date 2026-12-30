@@ -1,0 +1,358 @@
+@inject HttpClient Http
+@inject IJSRuntime JS
+
+<div class="examples-bar">
+    <span class="examples-label">Ejemplos</span>
+    @foreach (var ex in _examples)
+    {
+        <button type="button"
+                class="example-pill @(_activeExample == ex.FileName ? "active" : "")"
+                @onclick="() => LoadExampleAsync(ex.FileName)">
+            @ex.Label
+        </button>
+    }
+</div>
+
+<div class="kpi-grid">
+    <div class="kpi-card">
+        <span class="kpi-label">Tokens detectados</span>
+        <span class="kpi-value accent">@_tokens.Count</span>
+    </div>
+    <div class="kpi-card">
+        <span class="kpi-label">Tokens válidos</span>
+        <span class="kpi-value success">@_validCount</span>
+    </div>
+    <div class="kpi-card">
+        <span class="kpi-label">Errores léxicos</span>
+        <span class="kpi-value @(_errorCount > 0 ? "danger" : "")">@_errorCount</span>
+    </div>
+    <div class="kpi-card">
+        <span class="kpi-label">Líneas analizadas</span>
+        <span class="kpi-value">@LineCount</span>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(_errorMessage))
+{
+    <div class="alert-error">@_errorMessage</div>
+}
+
+<div class="split-grid">
+    <section class="panel">
+        <div class="panel-header">
+            <span class="panel-title">Código fuente TINY</span>
+            <div class="panel-toolbar">
+                <button type="button" class="btn btn-sm" @onclick="CopySourceAsync">
+                    @(_copied ? "Copiado ✓" : "Copiar")
+                </button>
+                <button type="button" class="btn btn-sm" @onclick="ClearSourceAsync">Limpiar</button>
+                <label class="btn btn-sm file-upload-label">
+                    Subir archivo
+                    <InputFile OnChange="HandleFileUploadAsync" accept=".tiny,.txt" />
+                </label>
+                <button type="button" class="btn btn-primary btn-sm" @onclick="RunScanner">
+                    ▶ Clasificar Tokens
+                </button>
+            </div>
+        </div>
+
+        <div class="panel-body">
+            <div class="field-row">
+                <div class="field-group">
+                    <label class="field-label" for="id-regex-input">Regex Identificador</label>
+                    <input id="id-regex-input" class="mono-input" @bind="_idRegex" />
+                </div>
+                <div class="field-group">
+                    <label class="field-label" for="num-regex-input">Regex Número</label>
+                    <input id="num-regex-input" class="mono-input" @bind="_numRegex" />
+                </div>
+            </div>
+
+            <div class="code-editor-wrap">
+                <div id="tiny-line-gutter" class="line-gutter" aria-hidden="true"><div>1</div></div>
+                <textarea id="tiny-code-editor"
+                          class="code-textarea"
+                          spellcheck="false"
+                          @bind="_sourceCode"
+                          placeholder="Escribe código en lenguaje TINY..."></textarea>
+            </div>
+        </div>
+    </section>
+
+    <section class="panel">
+        <div class="panel-header">
+            <span class="panel-title">Salida del escáner</span>
+            <div class="panel-toolbar">
+                <button type="button" class="btn btn-sm" disabled="@(_tokens.Count == 0)" @onclick="DownloadCsvAsync">
+                    Descargar CSV
+                </button>
+            </div>
+        </div>
+
+        <div class="sheet-tabs">
+            <button type="button" class="sheet-tab @(_outputTab == "tokens" ? "active" : "")" @onclick='() => SetOutputTab("tokens")'>
+                Tokens <span class="tab-count">@_tokens.Count</span>
+            </button>
+            <button type="button" class="sheet-tab @(_outputTab == "summary" ? "active" : "")" @onclick='() => SetOutputTab("summary")'>
+                Resumen <span class="tab-count">@_categorySummary.Count</span>
+            </button>
+            <button type="button" class="sheet-tab @(_outputTab == "errors" ? "active" : "")" @onclick='() => SetOutputTab("errors")'>
+                Errores <span class="tab-count">@_errorCount</span>
+            </button>
+        </div>
+
+        <div class="table-scroll">
+            @if (_outputTab == "tokens")
+            {
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Token</th>
+                            <th>Lexema</th>
+                            <th>Categoría</th>
+                            <th>Posición</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var token in _tokens.Skip(_tokenPage * TokenPageSize).Take(TokenPageSize))
+                        {
+                            <tr class="@(token.EsError ? "row-error" : "")">
+                                <td class="cell-empty">@token.Indice</td>
+                                <td><span class="badge @GetBadgeClass(token)">@token.Tipo</span></td>
+                                <td>@token.Lexema</td>
+                                <td>@token.Categoria</td>
+                                <td class="cell-empty">@($"{token.Linea}:{token.Columna}")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else if (_outputTab == "summary")
+            {
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Categoría</th>
+                            <th>Cantidad</th>
+                            <th>Lexemas únicos</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in _categorySummary)
+                        {
+                            <tr>
+                                <td>@row.Categoria</td>
+                                <td>@row.Cantidad</td>
+                                <td class="cell-empty">@row.Ejemplos</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else
+            {
+                @if (_errorTokens.Count == 0)
+                {
+                    <div class="panel-body">
+                        <div class="alert-success">Sin errores léxicos detectados en el código fuente.</div>
+                    </div>
+                }
+                else
+                {
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Lexema inválido</th>
+                                <th>Línea</th>
+                                <th>Columna</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var err in _errorTokens)
+                            {
+                                <tr class="row-error">
+                                    <td>@err.Indice</td>
+                                    <td><span class="badge badge-error">@err.Lexema</span></td>
+                                    <td>@err.Linea</td>
+                                    <td>@err.Columna</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            }
+        </div>
+
+        @if (_outputTab == "tokens" && _tokens.Count > TokenPageSize)
+        {
+            var totalPages = (_tokens.Count + TokenPageSize - 1) / TokenPageSize;
+            <div class="pagination-bar">
+                <span>Mostrando @(_tokenPage * TokenPageSize + 1)–@Math.Min((_tokenPage + 1) * TokenPageSize, _tokens.Count) de @_tokens.Count tokens</span>
+                <div class="pagination-controls">
+                    <button type="button" class="btn btn-sm" disabled="@(_tokenPage == 0)" @onclick="() => _tokenPage--">Anterior</button>
+                    <span>@(_tokenPage + 1) / @totalPages</span>
+                    <button type="button" class="btn btn-sm" disabled="@(_tokenPage >= totalPages - 1)" @onclick="() => _tokenPage++">Siguiente</button>
+                </div>
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    private const int TokenPageSize = 80;
+
+    private readonly (string Label, string FileName)[] _examples =
+    {
+        ("factorial.tiny", "factorial.tiny"),
+        ("promedio.tiny", "promedio.tiny"),
+        ("errores-lexicos.tiny", "errores-lexicos.tiny")
+    };
+
+    private string _activeExample = "factorial.tiny";
+    private string _idRegex = "[a-z][a-z0-9]*";
+    private string _numRegex = "[0-9]+";
+    private string _sourceCode = string.Empty;
+    private string _outputTab = "tokens";
+    private int _tokenPage;
+    private string? _errorMessage;
+    private bool _copied;
+    private bool _needsGutterRefresh;
+    private List<Token> _tokens = new();
+    private List<Token> _errorTokens = new();
+    private List<(string Categoria, int Cantidad, string Ejemplos)> _categorySummary = new();
+
+    private int _validCount;
+    private int _errorCount;
+    private int LineCount => string.IsNullOrEmpty(_sourceCode) ? 1 : _sourceCode.Split('\n').Length;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadExampleAsync(_examples[0].FileName);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await JS.InvokeVoidAsync("tinyInterop.bindScrollSync", "tiny-code-editor", "tiny-line-gutter");
+            _needsGutterRefresh = false;
+        }
+        else if (_needsGutterRefresh)
+        {
+            _needsGutterRefresh = false;
+            await JS.InvokeVoidAsync("tinyInterop.refreshLineGutter", "tiny-code-editor", "tiny-line-gutter");
+        }
+    }
+
+    private void SetOutputTab(string tab)
+    {
+        _outputTab = tab;
+        _tokenPage = 0;
+    }
+
+    private async Task LoadExampleAsync(string fileName)
+    {
+        _activeExample = fileName;
+        _errorMessage = null;
+        try
+        {
+            _sourceCode = (await Http.GetStringAsync($"ejemplos/{fileName}")).Replace("\r\n", "\n").TrimEnd('\n');
+            _needsGutterRefresh = true;
+            RunScanner();
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"No se pudo cargar el ejemplo '{fileName}': {ex.Message}";
+        }
+    }
+
+    private void RunScanner()
+    {
+        _errorMessage = null;
+        _tokenPage = 0;
+        try
+        {
+            var scanner = new TinyScanner();
+            _tokens = scanner.Clasificar(_sourceCode, _idRegex, _numRegex);
+            _errorTokens = _tokens.Where(t => t.EsError).ToList();
+            _errorCount = _errorTokens.Count;
+            _validCount = _tokens.Count - _errorCount;
+            _categorySummary = _tokens
+                .GroupBy(t => t.Categoria)
+                .OrderByDescending(g => g.Count())
+                .Select(g => (
+                    g.Key,
+                    g.Count(),
+                    string.Join(", ", g.Select(x => x.Lexema).Distinct().Take(8))
+                ))
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            _tokens.Clear();
+            _errorTokens.Clear();
+            _categorySummary.Clear();
+            _validCount = 0;
+            _errorCount = 0;
+            _errorMessage = $"Error en la expresión regular o análisis: {ex.Message}";
+        }
+    }
+
+    private async Task ClearSourceAsync()
+    {
+        _activeExample = string.Empty;
+        _sourceCode = string.Empty;
+        _tokens.Clear();
+        _errorTokens.Clear();
+        _categorySummary.Clear();
+        _validCount = 0;
+        _errorCount = 0;
+        _errorMessage = null;
+        _needsGutterRefresh = true;
+        await Task.CompletedTask;
+    }
+
+    private async Task CopySourceAsync()
+    {
+        await JS.InvokeVoidAsync("tinyInterop.copyText", _sourceCode);
+        _copied = true;
+        StateHasChanged();
+        await Task.Delay(1400);
+        _copied = false;
+    }
+
+    private async Task HandleFileUploadAsync(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            var file = e.File;
+            using var reader = new StreamReader(file.OpenReadStream(maxAllowedSize: 512 * 1024));
+            _sourceCode = (await reader.ReadToEndAsync()).Replace("\r\n", "\n");
+            _activeExample = string.Empty;
+            _needsGutterRefresh = true;
+            RunScanner();
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"No se pudo leer el archivo: {ex.Message}";
+        }
+    }
+
+    private async Task DownloadCsvAsync()
+    {
+        string csv = CsvExporter.TokensToCsv(_tokens);
+        await JS.InvokeVoidAsync("tinyInterop.downloadFile", "tokens-tiny.csv", csv, "text/csv;charset=utf-8");
+    }
+
+    private static string GetBadgeClass(Token t) => t.Categoria switch
+    {
+        "Palabra reservada" => "badge-keyword",
+        "Identificador" => "badge-id",
+        "Número" => "badge-num",
+        "Operador" => "badge-op",
+        "Delimitador" => "badge-delim",
+        _ => "badge-error"
+    };
+}

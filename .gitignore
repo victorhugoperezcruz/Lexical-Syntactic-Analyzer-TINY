@@ -5,8 +5,11 @@
 *.userosscache
 *.sln.docstates
 
-# Carpetas de compilación
+# Carpetas de compilación y despliegue
 bin/
 obj/
 Debug/
 Release/
+output/
+publish_test/
+dotnet-install.sh

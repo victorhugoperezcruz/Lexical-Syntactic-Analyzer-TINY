@@ -1,0 +1,93 @@
+@if (IsOpen)
+{
+    <div class="modal-backdrop" @onclick="Close">
+        <div class="modal-card" @onclick:stopPropagation="true" role="dialog" aria-modal="true" aria-labelledby="tutorial-title">
+            <div class="modal-header">
+                <span id="tutorial-title" class="modal-title">Guía rápida</span>
+                <button type="button" class="btn btn-sm" @onclick="Close" aria-label="Cerrar">✕</button>
+            </div>
+
+            <div class="modal-body">
+                <span class="modal-step-tag">Paso @(_step + 1) de @_steps.Length</span>
+                <h3>@_steps[_step].Title</h3>
+                <p>@_steps[_step].Description</p>
+                @if (!string.IsNullOrEmpty(_steps[_step].Example))
+                {
+                    <div class="modal-code">@_steps[_step].Example</div>
+                }
+            </div>
+
+            <div class="modal-footer">
+                <div class="modal-dots">
+                    @for (int i = 0; i < _steps.Length; i++)
+                    {
+                        var idx = i;
+                        <button type="button"
+                                class="modal-dot @(_step == idx ? "active" : "")"
+                                aria-label="@($"Ir al paso {idx + 1}")"
+                                @onclick="() => _step = idx"></button>
+                    }
+                </div>
+
+                <div class="modal-nav">
+                    <button type="button" class="btn btn-sm" disabled="@(_step == 0)" @onclick="Prev">Anterior</button>
+                    @if (_step < _steps.Length - 1)
+                    {
+                        <button type="button" class="btn btn-primary btn-sm" @onclick="Next">Siguiente</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-primary btn-sm" @onclick="Close">Entendido</button>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private int _step = 0;
+
+    private readonly (string Title, string Description, string? Example)[] _steps =
+    {
+        (
+            "Front-end completo para el lenguaje TINY",
+            "Esta herramienta ejecuta en vivo las etapas clásicas de un compilador: tokenización de código fuente TINY, construcción de autómatas finitos (AFN por Thompson y AFD por subconjuntos) y generación de la colección canónica LR(0) con tabla sintáctica SLR(1).",
+            null
+        ),
+        (
+            "Escáner Léxico TINY",
+            "Selecciona cualquiera de los ejemplos precargados, edita el código con números de línea o sube un archivo .tiny/.txt. Puedes modificar las expresiones regulares de Identificador y Número para ver en tiempo real cómo se compilan en AFDs y cómo clasifican cada lexema o detectan errores léxicos.",
+            "read x; if 0 < x then fact := 1 end"
+        ),
+        (
+            "Pipeline Regex → Postfija → AFN → AFD",
+            "Ingresa una expresión regular con rangos [a-z], [0-9] y operadores |, *, +, ?. El flujo paso a paso muestra la conversión Shunting-Yard a postfija, la tabla de transiciones del AFN con movimientos ε, el AFD determinista resultante y un evaluador de lexemas con traza de estados.",
+            "[a-z][a-z0-9]*  →  AFN (Thompson)  →  AFD (Subconjuntos)"
+        ),
+        (
+            "Colección Canónica LR(0) y Tabla SLR(1)",
+            "Inspecciona los estados I0..In generados a partir de las 30 producciones formales de TINY, sus conjuntos FIRST/FOLLOW, la tabla de transiciones y la tabla ACTION/GOTO (d = desplazar, r = reducir, acc = aceptar). Todas las tablas pueden descargarse en formato CSV.",
+            "d12 = Desplazar a I12  |  r9 = Reducir por prod. #9  |  acc = Aceptar"
+        )
+    };
+
+    private void Next()
+    {
+        if (_step < _steps.Length - 1) _step++;
+    }
+
+    private void Prev()
+    {
+        if (_step > 0) _step--;
+    }
+
+    private async Task Close()
+    {
+        _step = 0;
+        await OnClose.InvokeAsync();
+    }
+}

@@ -1,0 +1,321 @@
+@inject IJSRuntime JS
+
+<div class="kpi-grid">
+    <div class="kpi-card">
+        <span class="kpi-label">Estados LR(0)</span>
+        <span class="kpi-value accent">@(_automata?.Estados.Count ?? 0)</span>
+    </div>
+    <div class="kpi-card">
+        <span class="kpi-label">Producciones TINY</span>
+        <span class="kpi-value">@GramaticaTINY.Producciones.Count</span>
+    </div>
+    <div class="kpi-card">
+        <span class="kpi-label">Terminales (+ $)</span>
+        <span class="kpi-value purple">@(GramaticaTINY.Terminales.Count + 1)</span>
+    </div>
+    <div class="kpi-card">
+        <span class="kpi-label">No Terminales</span>
+        <span class="kpi-value success">@GramaticaTINY.NoTerminales.Count</span>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(_errorMessage))
+{
+    <div class="alert-error">@_errorMessage</div>
+}
+
+<section class="panel">
+    <div class="panel-header">
+        <span class="panel-title">Análisis Sintáctico LR(0) / SLR(1) — Gramática TINY</span>
+        <div class="panel-toolbar">
+            <input class="mono-input"
+                   style="width:190px; height:29px; font-size:12px;"
+                   @bind="_stateFilter"
+                   @bind:after="ResetPage"
+                   placeholder="Filtrar estado (ej. I0, 12)..." />
+            @if (!string.IsNullOrWhiteSpace(_stateFilter))
+            {
+                <button type="button" class="btn btn-sm" @onclick="ClearFilter">✕</button>
+            }
+            <button type="button" class="btn btn-sm" @onclick="DownloadCurrentAsync">
+                @(_activeTab == "states" ? "Descargar TXT" : "Descargar CSV")
+            </button>
+        </div>
+    </div>
+
+    <div class="sheet-tabs">
+        <button type="button" class="sheet-tab @(_activeTab == "slr" ? "active" : "")" @onclick='() => SetTab("slr")'>
+            Tabla SLR(1) ACTION / GOTO <span class="tab-count">@(_slrTable?.Filas.Count ?? 0)</span>
+        </button>
+        <button type="button" class="sheet-tab @(_activeTab == "lr0" ? "active" : "")" @onclick='() => SetTab("lr0")'>
+            Transiciones LR(0) <span class="tab-count">@(_lr0Table?.Filas.Count ?? 0)</span>
+        </button>
+        <button type="button" class="sheet-tab @(_activeTab == "states" ? "active" : "")" @onclick='() => SetTab("states")'>
+            Colección Canónica I0..I@((_automata?.Estados.Count ?? 1) - 1)
+        </button>
+        <button type="button" class="sheet-tab @(_activeTab == "grammar" ? "active" : "")" @onclick='() => SetTab("grammar")'>
+            Gramática &amp; FIRST / FOLLOW <span class="tab-count">@GramaticaTINY.Producciones.Count</span>
+        </button>
+    </div>
+
+    @if (_activeTab == "slr" && _slrTable != null)
+    {
+        var filtered = FilterRows(_slrTable.Filas);
+        var totalPages = Math.Max(1, (filtered.Count + TablePageSize - 1) / TablePageSize);
+        <div class="table-scroll">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        @for (int c = 0; c < _slrTable.Columnas.Count; c++)
+                        {
+                            <th class="@(c == 0 ? "sticky-col" : "")">@_slrTable.Columnas[c]</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var fila in filtered.Skip(_page * TablePageSize).Take(TablePageSize))
+                    {
+                        <tr>
+                            @for (int c = 0; c < fila.Count; c++)
+                            {
+                                var val = fila[c];
+                                <td class="@GetSlrCellClass(c, val)">@(string.IsNullOrEmpty(val) ? "·" : val)</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (filtered.Count > TablePageSize)
+        {
+            <div class="pagination-bar">
+                <span>Mostrando estados @(_page * TablePageSize + 1)–@Math.Min((_page + 1) * TablePageSize, filtered.Count) de @filtered.Count</span>
+                <div class="pagination-controls">
+                    <button type="button" class="btn btn-sm" disabled="@(_page == 0)" @onclick="() => _page--">Anterior</button>
+                    <span>@(_page + 1) / @totalPages</span>
+                    <button type="button" class="btn btn-sm" disabled="@(_page >= totalPages - 1)" @onclick="() => _page++">Siguiente</button>
+                </div>
+            </div>
+        }
+    }
+    else if (_activeTab == "lr0" && _lr0Table != null)
+    {
+        var filtered = FilterRows(_lr0Table.Filas);
+        var totalPages = Math.Max(1, (filtered.Count + TablePageSize - 1) / TablePageSize);
+        <div class="table-scroll">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        @for (int c = 0; c < _lr0Table.Columnas.Count; c++)
+                        {
+                            <th class="@(c == 0 ? "sticky-col" : "")">@_lr0Table.Columnas[c]</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var fila in filtered.Skip(_page * TablePageSize).Take(TablePageSize))
+                    {
+                        <tr>
+                            @for (int c = 0; c < fila.Count; c++)
+                            {
+                                var val = fila[c];
+                                <td class="@(c == 0 ? "sticky-col" : (string.IsNullOrEmpty(val) ? "cell-empty" : "cell-shift"))">
+                                    @(string.IsNullOrEmpty(val) ? "·" : val)
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (filtered.Count > TablePageSize)
+        {
+            <div class="pagination-bar">
+                <span>Mostrando estados @(_page * TablePageSize + 1)–@Math.Min((_page + 1) * TablePageSize, filtered.Count) de @filtered.Count</span>
+                <div class="pagination-controls">
+                    <button type="button" class="btn btn-sm" disabled="@(_page == 0)" @onclick="() => _page--">Anterior</button>
+                    <span>@(_page + 1) / @totalPages</span>
+                    <button type="button" class="btn btn-sm" disabled="@(_page >= totalPages - 1)" @onclick="() => _page++">Siguiente</button>
+                </div>
+            </div>
+        }
+    }
+    else if (_activeTab == "states" && _automata != null)
+    {
+        var filtered = FilterStates(_automata.Estados);
+        var totalPages = Math.Max(1, (filtered.Count + StatesPageSize - 1) / StatesPageSize);
+        <div class="states-grid">
+            @foreach (var estado in filtered.Skip(_page * StatesPageSize).Take(StatesPageSize))
+            {
+                <div class="state-card">
+                    <div class="state-card-header">
+                        <span>I@estado.Id</span>
+                        <span class="tab-count">@estado.Items.Count ítems</span>
+                    </div>
+                    <div class="state-items">
+                        @foreach (var item in estado.Items)
+                        {
+                            <div class="state-item @(item.EsReduccion ? "reduction" : "")">@item.ToString()</div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+        @if (filtered.Count > StatesPageSize)
+        {
+            <div class="pagination-bar">
+                <span>Mostrando estados @(_page * StatesPageSize + 1)–@Math.Min((_page + 1) * StatesPageSize, filtered.Count) de @filtered.Count</span>
+                <div class="pagination-controls">
+                    <button type="button" class="btn btn-sm" disabled="@(_page == 0)" @onclick="() => _page--">Anterior</button>
+                    <span>@(_page + 1) / @totalPages</span>
+                    <button type="button" class="btn btn-sm" disabled="@(_page >= totalPages - 1)" @onclick="() => _page++">Siguiente</button>
+                </div>
+            </div>
+        }
+    }
+    else if (_activeTab == "grammar")
+    {
+        <div class="split-grid" style="padding:16px;">
+            <div class="table-scroll" style="border:1px solid var(--border-default); border-radius:var(--radius-md);">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Producción</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (int i = 0; i < GramaticaTINY.Producciones.Count; i++)
+                        {
+                            <tr>
+                                <td class="cell-reduce">r@(i + 1)</td>
+                                <td>@GramaticaTINY.Producciones[i].ToString()</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="table-scroll" style="border:1px solid var(--border-default); border-radius:var(--radius-md);">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>No Terminal</th>
+                            <th>PRIMEROS (FIRST)</th>
+                            <th>SIGUIENTES (FOLLOW)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var nt in GramaticaTINY.NoTerminales)
+                        {
+                            <tr>
+                                <td class="cell-goto">@nt</td>
+                                <td>{ @string.Join(", ", GramaticaTINY.Primeros[nt]) }</td>
+                                <td>{ @string.Join(", ", GramaticaTINY.Siguientes[nt]) }</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+</section>
+
+@code {
+    private const int TablePageSize = 15;
+    private const int StatesPageSize = 12;
+
+    private AutomataLR0? _automata;
+    private TablaTransicionDatos? _lr0Table;
+    private TablaTransicionDatos? _slrTable;
+    private int _terminalCount;
+    private string _activeTab = "slr";
+    private string _stateFilter = string.Empty;
+    private int _page;
+    private string? _errorMessage;
+
+    protected override void OnInitialized()
+    {
+        try
+        {
+            _automata = AutomataLR0.InstanciaCompartida;
+            _lr0Table = _automata.ConstruirTablaTransiciones();
+            _slrTable = _automata.ConstruirTablaAnalisisDatos(out _terminalCount);
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Error al construir el autómata LR(0): {ex.Message}";
+        }
+    }
+
+    private void SetTab(string tab)
+    {
+        _activeTab = tab;
+        _page = 0;
+    }
+
+    private void ResetPage() => _page = 0;
+
+    private void ClearFilter()
+    {
+        _stateFilter = string.Empty;
+        _page = 0;
+    }
+
+    private List<List<string>> FilterRows(List<List<string>> rows)
+    {
+        if (string.IsNullOrWhiteSpace(_stateFilter)) return rows;
+        var f = _stateFilter.Trim().Replace("I", "", StringComparison.OrdinalIgnoreCase);
+        return rows.Where(r => r[0].Contains(f, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    private List<EstadoLR0> FilterStates(List<EstadoLR0> states)
+    {
+        if (string.IsNullOrWhiteSpace(_stateFilter)) return states;
+        var f = _stateFilter.Trim();
+        return states.Where(s =>
+            $"I{s.Id}".Contains(f, StringComparison.OrdinalIgnoreCase) ||
+            s.Items.Any(i => i.ToString().Contains(f, StringComparison.OrdinalIgnoreCase))).ToList();
+    }
+
+    private string GetSlrCellClass(int colIndex, string val)
+    {
+        if (colIndex == 0) return "sticky-col";
+        if (string.IsNullOrEmpty(val)) return "cell-empty";
+        if (val == "acc") return "cell-accept";
+        if (val.StartsWith('d')) return "cell-shift";
+        if (val.StartsWith('r')) return "cell-reduce";
+        if (colIndex > _terminalCount) return "cell-goto";
+        return string.Empty;
+    }
+
+    private async Task DownloadCurrentAsync()
+    {
+        if (_automata == null) return;
+
+        if (_activeTab == "slr" && _slrTable != null)
+        {
+            await JS.InvokeVoidAsync("tinyInterop.downloadFile", "tabla-slr1-tiny.csv", CsvExporter.ToCsv(_slrTable), "text/csv;charset=utf-8");
+        }
+        else if (_activeTab == "lr0" && _lr0Table != null)
+        {
+            await JS.InvokeVoidAsync("tinyInterop.downloadFile", "transiciones-lr0-tiny.csv", CsvExporter.ToCsv(_lr0Table), "text/csv;charset=utf-8");
+        }
+        else if (_activeTab == "states")
+        {
+            await JS.InvokeVoidAsync("tinyInterop.downloadFile", "estados-lr0-tiny.txt", _automata.ExportarEstadosTexto(), "text/plain;charset=utf-8");
+        }
+        else if (_activeTab == "grammar")
+        {
+            var tabla = new TablaTransicionDatos(
+                new List<string> { "NoTerminal", "FIRST", "FOLLOW" },
+                GramaticaTINY.NoTerminales.Select(nt => new List<string>
+                {
+                    nt,
+                    string.Join(" ", GramaticaTINY.Primeros[nt]),
+                    string.Join(" ", GramaticaTINY.Siguientes[nt])
+                }).ToList());
+            await JS.InvokeVoidAsync("tinyInterop.downloadFile", "gramatica-first-follow-tiny.csv", CsvExporter.ToCsv(tabla), "text/csv;charset=utf-8");
+        }
+    }
+}
